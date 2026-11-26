@@ -39,6 +39,7 @@ public final class HannunAds {
     static final long INTERSTITIAL_FIRST_DELAY_MS = 75_000L;
     static final long INTERSTITIAL_COOLDOWN_MS = 180_000L;
     static final int INTERSTITIAL_MAX_PER_SESSION = 3;
+    static final long EXIT_AD_WAIT_TIMEOUT_MS = 5_000L;
 
     private final Activity activity;
     private final HannunAdConfig config;
@@ -52,7 +53,9 @@ public final class HannunAds {
     private AdView exitAd;
     private InterstitialAd interstitialAd;
     private FrameLayout pendingExitSlot;
-    private Runnable pendingExitResolved;
+    private Runnable pendingExitAdReady;
+    private Runnable pendingExitFallback;
+    private Runnable pendingExitTimeout;
     private boolean initialized;
     private boolean destroyed;
     private boolean suppressed;
@@ -131,7 +134,7 @@ public final class HannunAds {
             if (exitAd != null) exitAd.destroy();
             exitAd = null;
             exitAdReady = false;
-            resolvePendingExit();
+            resolvePendingExit(false);
             updateVisibility(false);
         } else if (initialized && consent != null && consent.canRequestAds()) {
             loadNativeAd();
@@ -281,7 +284,7 @@ public final class HannunAds {
             @Override public void onAdFailedToLoad(@NonNull LoadAdError error) {
                 if (exitAd == ad) { exitAd = null; exitAdReady = false; }
                 ad.destroy();
-                if (pendingExitSlot != null) { pendingExitSlot.removeAllViews(); pendingExitSlot.setVisibility(View.GONE); }
+                resolvePendingExit(false);
                 handler.postDelayed(HannunAds.this::loadExitAd, INTERSTITIAL_COOLDOWN_MS);
             }
         });
@@ -312,19 +315,35 @@ public final class HannunAds {
                 .setNegativeButton("계속 이용", null)
                 .setPositiveButton("종료", (d, which) -> onExit.run())
                 .create();
-        Runnable enableExit = () -> {
+        Runnable enableExitWithAd = () -> {
             boolean adAttached = slot.getChildCount() == 1 && slot.getChildAt(0) instanceof AdView;
-            if (dialog.isShowing() && isExitAllowed(adAttached)) {
+            if (dialog.isShowing() && isExitAllowed(adAttached, false)) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            }
+        };
+        Runnable enableExitWithoutAd = () -> {
+            slot.removeAllViews();
+            slot.setVisibility(View.GONE);
+            if (dialog.isShowing() && isExitAllowed(false, true)) {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             }
         };
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            if (!initialized) { slot.removeAllViews(); slot.setVisibility(View.GONE); }
-            else { pendingExitSlot = slot; pendingExitResolved = enableExit; if (exitAdReady) attachPendingExitAd(); else loadExitAd(); }
+            if (!initialized || suppressed) {
+                enableExitWithoutAd.run();
+                return;
+            }
+            pendingExitSlot = slot;
+            pendingExitAdReady = enableExitWithAd;
+            pendingExitFallback = enableExitWithoutAd;
+            pendingExitTimeout = () -> resolvePendingExit(false);
+            handler.postDelayed(pendingExitTimeout, EXIT_AD_WAIT_TIMEOUT_MS);
+            if (exitAdReady) attachPendingExitAd();
+            else loadExitAd();
         });
         dialog.setOnDismissListener(d -> {
-            if (pendingExitSlot == slot) { pendingExitSlot = null; pendingExitResolved = null; }
+            if (pendingExitSlot == slot) clearPendingExit();
             for (int i = 0; i < slot.getChildCount(); i++) if (slot.getChildAt(i) instanceof AdView) ((AdView) slot.getChildAt(i)).destroy();
             slot.removeAllViews();
             loadExitAd();
@@ -340,18 +359,25 @@ public final class HannunAds {
         exitAdReady = false;
         slot.removeAllViews();
         slot.addView(ad, new FrameLayout.LayoutParams(dp(300), dp(250), Gravity.CENTER));
-        resolvePendingExit();
+        resolvePendingExit(true);
     }
 
-    private void resolvePendingExit() {
-        Runnable resolved = pendingExitResolved;
-        pendingExitSlot = null;
-        pendingExitResolved = null;
+    private void resolvePendingExit(boolean adAttached) {
+        Runnable resolved = adAttached ? pendingExitAdReady : pendingExitFallback;
+        clearPendingExit();
         if (resolved != null) resolved.run();
     }
 
-    static boolean isExitAllowed(boolean exitAdAttached) {
-        return exitAdAttached;
+    private void clearPendingExit() {
+        if (pendingExitTimeout != null) handler.removeCallbacks(pendingExitTimeout);
+        pendingExitSlot = null;
+        pendingExitAdReady = null;
+        pendingExitFallback = null;
+        pendingExitTimeout = null;
+    }
+
+    static boolean isExitAllowed(boolean exitAdAttached, boolean waitFinished) {
+        return exitAdAttached || waitFinished;
     }
 
     private NativeAdView render(NativeAd ad) {
@@ -408,8 +434,7 @@ public final class HannunAds {
         interstitialAd = null;
         if (exitAd != null) exitAd.destroy();
         exitAd = null;
-        pendingExitSlot = null;
-        pendingExitResolved = null;
+        clearPendingExit();
         host.removeAllViews();
         section.setVisibility(View.GONE);
     }
