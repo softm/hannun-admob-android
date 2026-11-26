@@ -27,8 +27,10 @@ public class HannunAdConfigTest {
         assertEquals(null, config.exitBannerUnitId);
     }
 
-    @Test public void enablesExitOnlyAfterExitAdIsAttached() {
-        assertFalse(HannunAds.isExitAllowed(false));
-        assertTrue(HannunAds.isExitAllowed(true));
+    @Test public void enablesExitAfterAdOrFiveSecondWaitFinishes() {
+        assertFalse(HannunAds.isExitAllowed(false, false));
+        assertTrue(HannunAds.isExitAllowed(true, false));
+        assertTrue(HannunAds.isExitAllowed(false, true));
+        assertEquals(5_000L, HannunAds.EXIT_AD_WAIT_TIMEOUT_MS);
     }
 }
