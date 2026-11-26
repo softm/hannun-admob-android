@@ -24,6 +24,8 @@ ads.start();
 
 Activity의 `onResume`, `onPause`, `onDestroy`에서 같은 이름의 메서드를 전달하고, 뒤로가기로 앱을 종료할 때 `showExitConfirmation()`을 호출합니다.
 
+종료 확인창은 준비된 300×250 광고를 표시하고, 광고 실패·광고 비활성 상태에서는 빈 지면을 즉시 제거합니다. 응답이 늦어도 5초 뒤에는 광고 지면을 제거하고 종료 버튼을 활성화해 사용자를 확인창에 가두지 않습니다.
+
 ## Verification
 
 ```bash

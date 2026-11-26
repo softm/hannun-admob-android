@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.github.softm"
-version = "1.0.5"
+version = "1.0.6"
 
 android {
     namespace = "softm.hannun.ads"
