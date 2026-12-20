@@ -27,6 +27,25 @@ public class HannunAdConfigTest {
         assertEquals(null, config.exitBannerUnitId);
     }
 
+    @Test public void developerAppsUsesSharedAccount() {
+        assertEquals("개발자 다른 앱보기", HannunAds.DEVELOPER_APPS_LABEL);
+        assertEquals("https://play.google.com/store/apps/developer?id=softmnet", HannunAds.DEVELOPER_APPS_URL);
+    }
+
+    @Test public void developerAppsPrefersPlayStore() {
+        assertTrue(HannunAds.openDeveloperAppsWithFallback(() -> true, () -> {
+            throw new AssertionError("Browser must not open if Play Store opens");
+        }));
+    }
+
+    @Test public void developerAppsFallsBackToWeb() {
+        assertTrue(HannunAds.openDeveloperAppsWithFallback(() -> false, () -> true));
+    }
+
+    @Test public void developerAppsReportsFailureWhenBothUnavailable() {
+        assertFalse(HannunAds.openDeveloperAppsWithFallback(() -> false, () -> false));
+    }
+
     @Test public void enablesExitAfterAdOrFiveSecondWaitFinishes() {
         assertFalse(HannunAds.isExitAllowed(false, false));
         assertTrue(HannunAds.isExitAllowed(true, false));

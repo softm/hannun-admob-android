@@ -26,6 +26,10 @@ Activity의 `onResume`, `onPause`, `onDestroy`에서 같은 이름의 메서드�
 
 종료 확인창은 준비된 300×250 광고를 표시하고, 광고 실패·광고 비활성 상태에서는 빈 지면을 즉시 제거합니다. 응답이 늦어도 5초 뒤에는 광고 지면을 제거하고 종료 버튼을 활성화해 사용자를 확인창에 가두지 않습니다.
 
+종료 확인창의 기본 왼쪽 버튼은 **개발자 다른 앱보기**입니다. Google Play의 `softmnet` 개발자 앱 목록을 Play 스토어 앱으로 먼저 열고, 실행할 수 없으면 웹 브라우저로 연결합니다. 둘 다 실패하면 안내 토스트를 표시하며 앱을 종료하지 않습니다. 광고 로딩 및 성공 여부와 관계없이 버튼을 사용할 수 있습니다.
+
+기존 세 인수 호출 `showExitConfirmation(onExit, extraActionLabel, extraAction)`은 앱별 사용자 정의 액션을 유지합니다. 명시적으로 null을 전달하면 왼쪽 버튼을 숨깁니다. 기존 두 가지 기본 호출(`showExitConfirmation()`, `showExitConfirmation(onExit)`)에는 별도 앱 코드 없이 기본 버튼이 적용됩니다.
+
 ## Verification
 
 ```bash

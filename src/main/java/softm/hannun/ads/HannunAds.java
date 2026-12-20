@@ -2,7 +2,10 @@ package softm.hannun.ads;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
@@ -34,12 +37,16 @@ import com.google.android.ump.ConsentInformation;
 import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
 
+import java.util.function.BooleanSupplier;
+
 /** Shared UMP-gated AdMob lifecycle for Hannun Android apps. */
 public final class HannunAds {
     static final long INTERSTITIAL_FIRST_DELAY_MS = 75_000L;
     static final long INTERSTITIAL_COOLDOWN_MS = 180_000L;
     static final int INTERSTITIAL_MAX_PER_SESSION = 3;
     static final long EXIT_AD_WAIT_TIMEOUT_MS = 5_000L;
+    static final String DEVELOPER_APPS_LABEL = "개발자 다른 앱보기";
+    static final String DEVELOPER_APPS_URL = "https://play.google.com/store/apps/developer?id=softmnet";
 
     private final Activity activity;
     private final HannunAdConfig config;
@@ -296,10 +303,34 @@ public final class HannunAds {
     }
 
     public void showExitConfirmation(@NonNull Runnable onExit) {
-        showExitConfirmation(onExit, null, null);
+        showExitConfirmation(onExit, DEVELOPER_APPS_LABEL, this::openDeveloperApps);
     }
 
-    /** Optional app-owned action on the left of the exit dialog's button row. */
+    private void openDeveloperApps() {
+        if (!activityAlive()) return;
+        Uri url = Uri.parse(DEVELOPER_APPS_URL);
+        boolean opened = openDeveloperAppsWithFallback(
+                () -> tryOpenDeveloperApps(new Intent(Intent.ACTION_VIEW, url).setPackage("com.android.vending")),
+                () -> tryOpenDeveloperApps(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)));
+        if (!opened) {
+            Toast.makeText(activity, "개발자 앱 목록을 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean tryOpenDeveloperApps(Intent intent) {
+        try {
+            activity.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    static boolean openDeveloperAppsWithFallback(BooleanSupplier playStore, BooleanSupplier web) {
+        return playStore.getAsBoolean() || web.getAsBoolean();
+    }
+
+    /** Optional app-owned action on the left: overrides the default, or hides it when null. */
     public void showExitConfirmation(@NonNull Runnable onExit, CharSequence extraActionLabel, Runnable extraAction) {
         if (!activityAlive()) return;
         FrameLayout slot = new FrameLayout(activity);
