@@ -296,6 +296,11 @@ public final class HannunAds {
     }
 
     public void showExitConfirmation(@NonNull Runnable onExit) {
+        showExitConfirmation(onExit, null, null);
+    }
+
+    /** Optional app-owned action on the left of the exit dialog's button row. */
+    public void showExitConfirmation(@NonNull Runnable onExit, CharSequence extraActionLabel, Runnable extraAction) {
         if (!activityAlive()) return;
         FrameLayout slot = new FrameLayout(activity);
         LinearLayout loading = new LinearLayout(activity);
@@ -308,13 +313,16 @@ public final class HannunAds {
         text.setPadding(0, dp(12), 0, 0);
         loading.addView(text, new LinearLayout.LayoutParams(-2, -2));
         slot.addView(loading, new FrameLayout.LayoutParams(-1, dp(250)));
-        AlertDialog dialog = new AlertDialog.Builder(activity)
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
                 .setTitle("앱을 종료하시겠습니까?")
                 .setMessage("계속 이용하거나 앱을 종료할 수 있습니다.")
                 .setView(slot)
                 .setNegativeButton("계속 이용", null)
-                .setPositiveButton("종료", (d, which) -> onExit.run())
-                .create();
+                .setPositiveButton("종료", (d, which) -> onExit.run());
+        if (extraActionLabel != null && extraActionLabel.length() > 0 && extraAction != null) {
+            builder.setNeutralButton(extraActionLabel, (d, which) -> extraAction.run());
+        }
+        AlertDialog dialog = builder.create();
         Runnable enableExitWithAd = () -> {
             boolean adAttached = slot.getChildCount() == 1 && slot.getChildAt(0) instanceof AdView;
             if (dialog.isShowing() && isExitAllowed(adAttached, false)) {
