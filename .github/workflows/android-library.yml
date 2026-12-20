@@ -21,8 +21,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
       - name: Unit tests, release AAR and Maven local publication
         run: |
           chmod +x gradlew
@@ -44,6 +45,7 @@ jobs:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
     steps:
@@ -62,3 +64,14 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git tag 1.0.7 "$GITHUB_SHA"
           git push origin refs/tags/1.0.7
+      - name: Request and verify JitPack 1.0.7 artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'version = "1.0.7"' build.gradle.kts || exit 0
+          endpoint='https://jitpack.io/com/github/softm/hannun-admob-android/1.0.7/hannun-admob-android-1.0.7'
+          curl --fail --show-error --location --retry 4 --retry-all-errors --retry-delay 30 --max-time 180 "$endpoint.pom" -o "$RUNNER_TEMP/hannun-admob-1.0.7.pom"
+          grep -F '<version>1.0.7</version>' "$RUNNER_TEMP/hannun-admob-1.0.7.pom"
+          curl --fail --show-error --location --retry 3 --retry-all-errors --retry-delay 15 --max-time 120 "$endpoint.aar" -o "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
+          unzip -t "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
+          sha256sum "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
