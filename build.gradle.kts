@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.github.softm"
-version = "1.0.7"
+version = "1.0.8"
 
 android {
     namespace = "softm.hannun.ads"
@@ -20,6 +20,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     publishing {
         singleVariant("release") {
             withSourcesJar()
@@ -31,6 +35,7 @@ dependencies {
     api("com.google.android.gms:play-services-ads:25.5.0")
     api("com.google.android.ump:user-messaging-platform:4.0.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 afterEvaluate {

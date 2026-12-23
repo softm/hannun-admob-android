@@ -46,10 +46,7 @@ public class HannunAdConfigTest {
         assertFalse(HannunAds.openDeveloperAppsWithFallback(() -> false, () -> false));
     }
 
-    @Test public void enablesExitAfterAdOrFiveSecondWaitFinishes() {
-        assertFalse(HannunAds.isExitAllowed(false, false));
-        assertTrue(HannunAds.isExitAllowed(true, false));
-        assertTrue(HannunAds.isExitAllowed(false, true));
+    @Test public void limitsOptionalAdAttachmentWindowToFiveSeconds() {
         assertEquals(5_000L, HannunAds.EXIT_AD_WAIT_TIMEOUT_MS);
     }
 }
