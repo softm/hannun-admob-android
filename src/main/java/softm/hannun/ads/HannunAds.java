@@ -14,7 +14,6 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -59,9 +58,10 @@ public final class HannunAds {
     private AdView bottomBanner;
     private AdView exitAd;
     private InterstitialAd interstitialAd;
+    private AlertDialog activeExitDialog;
+    private FrameLayout activeExitSlot;
+    private AdView displayedExitAd;
     private FrameLayout pendingExitSlot;
-    private Runnable pendingExitAdReady;
-    private Runnable pendingExitFallback;
     private Runnable pendingExitTimeout;
     private boolean initialized;
     private boolean destroyed;
@@ -138,10 +138,9 @@ public final class HannunAds {
             host.removeAllViews();
             interstitialAd = null;
             interstitialLoading = false;
-            if (exitAd != null) exitAd.destroy();
-            exitAd = null;
-            exitAdReady = false;
-            resolvePendingExit(false);
+            clearPendingExit();
+            destroyCachedExitAd();
+            removeDisplayedExitAd();
             updateVisibility(false);
         } else if (initialized && consent != null && consent.canRequestAds()) {
             loadNativeAd();
@@ -274,8 +273,7 @@ public final class HannunAds {
     }
 
     private void loadExitAd() {
-        if (config.exitBannerUnitId == null) return;
-        if (!activityAlive() || exitAd != null) return;
+        if (!canRequestExitAd() || exitAd != null || displayedExitAd != null) return;
         AdView ad = new AdView(activity);
         ad.setAdSize(AdSize.MEDIUM_RECTANGLE);
         ad.setAdUnitId(config.exitBannerUnitId);
@@ -283,16 +281,28 @@ public final class HannunAds {
         exitAdReady = false;
         ad.setAdListener(new com.google.android.gms.ads.AdListener() {
             @Override public void onAdLoaded() {
-                if (exitAd != ad || !activityAlive()) { ad.destroy(); return; }
+                if (displayedExitAd == ad) return; // SDK may refresh an attached banner.
+                if (exitAd != ad) return; // Already dismissed, destroyed or superseded.
+                if (!canRequestExitAd()) {
+                    destroyCachedExitAd();
+                    clearPendingExit();
+                    return;
+                }
                 exitAdReady = true;
                 attachPendingExitAd();
             }
 
             @Override public void onAdFailedToLoad(@NonNull LoadAdError error) {
-                if (exitAd == ad) { exitAd = null; exitAdReady = false; }
-                ad.destroy();
-                resolvePendingExit(false);
-                handler.postDelayed(HannunAds.this::loadExitAd, INTERSTITIAL_COOLDOWN_MS);
+                if (displayedExitAd == ad) {
+                    removeDisplayedExitAd();
+                    return;
+                }
+                if (exitAd != ad) return; // A stale callback must not affect a newer dialog.
+                destroyCachedExitAd();
+                clearPendingExit();
+                if (canRequestExitAd()) {
+                    handler.postDelayed(HannunAds.this::loadExitAd, INTERSTITIAL_COOLDOWN_MS);
+                }
             }
         });
         ad.loadAd(new AdRequest.Builder().build());
@@ -307,7 +317,7 @@ public final class HannunAds {
     }
 
     private void openDeveloperApps() {
-        if (!activityAlive()) return;
+        if (!activityUsable()) return;
         Uri url = Uri.parse(DEVELOPER_APPS_URL);
         boolean opened = openDeveloperAppsWithFallback(
                 () -> tryOpenDeveloperApps(new Intent(Intent.ACTION_VIEW, url).setPackage("com.android.vending")),
@@ -332,91 +342,89 @@ public final class HannunAds {
 
     /** Optional app-owned action on the left: overrides the default, or hides it when null. */
     public void showExitConfirmation(@NonNull Runnable onExit, CharSequence extraActionLabel, Runnable extraAction) {
-        if (!activityAlive()) return;
+        // Advertising eligibility must never control the ability to leave the app.
+        if (!activityUsable() || (activeExitDialog != null && activeExitDialog.isShowing())) return;
         FrameLayout slot = new FrameLayout(activity);
-        LinearLayout loading = new LinearLayout(activity);
-        loading.setOrientation(LinearLayout.VERTICAL);
-        loading.setGravity(Gravity.CENTER);
-        ProgressBar progress = new ProgressBar(activity);
-        loading.addView(progress, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView text = new TextView(activity);
-        text.setText("광고를 불러오는 중입니다.");
-        text.setPadding(0, dp(12), 0, 0);
-        loading.addView(text, new LinearLayout.LayoutParams(-2, -2));
-        slot.addView(loading, new FrameLayout.LayoutParams(-1, dp(250)));
+        slot.setVisibility(View.GONE);
+        final boolean[] exitConfirmed = {false};
         AlertDialog.Builder builder = new AlertDialog.Builder(activity)
                 .setTitle("앱을 종료하시겠습니까?")
                 .setMessage("계속 이용하거나 앱을 종료할 수 있습니다.")
                 .setView(slot)
                 .setNegativeButton("계속 이용", null)
-                .setPositiveButton("종료", (d, which) -> onExit.run());
+                .setPositiveButton("종료", (d, which) -> {
+                    exitConfirmed[0] = true;
+                    onExit.run();
+                });
         if (extraActionLabel != null && extraActionLabel.length() > 0 && extraAction != null) {
             builder.setNeutralButton(extraActionLabel, (d, which) -> extraAction.run());
         }
         AlertDialog dialog = builder.create();
-        Runnable enableExitWithAd = () -> {
-            boolean adAttached = slot.getChildCount() == 1 && slot.getChildAt(0) instanceof AdView;
-            if (dialog.isShowing() && isExitAllowed(adAttached, false)) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-            }
-        };
-        Runnable enableExitWithoutAd = () -> {
-            slot.removeAllViews();
-            slot.setVisibility(View.GONE);
-            if (dialog.isShowing() && isExitAllowed(false, true)) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-            }
-        };
+        activeExitDialog = dialog;
+        activeExitSlot = slot;
         dialog.setOnShowListener(d -> {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            if (!initialized || suppressed) {
-                enableExitWithoutAd.run();
-                return;
-            }
+            // Exit is immediately available, even before consent, SDK init or ad loading.
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            if (!canRequestExitAd()) return;
             pendingExitSlot = slot;
-            pendingExitAdReady = enableExitWithAd;
-            pendingExitFallback = enableExitWithoutAd;
-            pendingExitTimeout = () -> resolvePendingExit(false);
+            // Wait only for a possible ad, never for the exit button.
+            pendingExitTimeout = this::clearPendingExit;
             handler.postDelayed(pendingExitTimeout, EXIT_AD_WAIT_TIMEOUT_MS);
             if (exitAdReady) attachPendingExitAd();
             else loadExitAd();
         });
         dialog.setOnDismissListener(d -> {
-            if (pendingExitSlot == slot) clearPendingExit();
-            for (int i = 0; i < slot.getChildCount(); i++) if (slot.getChildAt(i) instanceof AdView) ((AdView) slot.getChildAt(i)).destroy();
-            slot.removeAllViews();
-            loadExitAd();
+            if (activeExitDialog != dialog) return;
+            clearPendingExit();
+            removeDisplayedExitAd();
+            activeExitSlot = null;
+            activeExitDialog = null;
+            if (!exitConfirmed[0]) loadExitAd();
         });
         dialog.show();
     }
 
+    private boolean canRequestExitAd() {
+        return activityAlive() && initialized && consent != null && consent.canRequestAds()
+                && config.exitBannerUnitId != null;
+    }
+
     private void attachPendingExitAd() {
-        if (pendingExitSlot == null || !exitAdReady || exitAd == null) return;
+        if (pendingExitSlot == null || !exitAdReady || exitAd == null
+                || !canRequestExitAd() || activeExitDialog == null || !activeExitDialog.isShowing()
+                || pendingExitSlot != activeExitSlot) return;
         FrameLayout slot = pendingExitSlot;
         AdView ad = exitAd;
         exitAd = null;
         exitAdReady = false;
+        displayedExitAd = ad;
         slot.removeAllViews();
         slot.addView(ad, new FrameLayout.LayoutParams(dp(300), dp(250), Gravity.CENTER));
-        resolvePendingExit(true);
-    }
-
-    private void resolvePendingExit(boolean adAttached) {
-        Runnable resolved = adAttached ? pendingExitAdReady : pendingExitFallback;
+        slot.setVisibility(View.VISIBLE);
         clearPendingExit();
-        if (resolved != null) resolved.run();
     }
 
     private void clearPendingExit() {
         if (pendingExitTimeout != null) handler.removeCallbacks(pendingExitTimeout);
         pendingExitSlot = null;
-        pendingExitAdReady = null;
-        pendingExitFallback = null;
         pendingExitTimeout = null;
     }
 
-    static boolean isExitAllowed(boolean exitAdAttached, boolean waitFinished) {
-        return exitAdAttached || waitFinished;
+    private void destroyCachedExitAd() {
+        AdView ad = exitAd;
+        exitAd = null;
+        exitAdReady = false;
+        if (ad != null) ad.destroy();
+    }
+
+    private void removeDisplayedExitAd() {
+        AdView ad = displayedExitAd;
+        displayedExitAd = null;
+        if (activeExitSlot != null) {
+            activeExitSlot.removeAllViews();
+            activeExitSlot.setVisibility(View.GONE);
+        }
+        if (ad != null) ad.destroy();
     }
 
     private NativeAdView render(NativeAd ad) {
@@ -461,8 +469,12 @@ public final class HannunAds {
         bottomBanner = null;
     }
 
+    private boolean activityUsable() {
+        return !destroyed && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
     private boolean activityAlive() {
-        return !destroyed && !suppressed && !activity.isFinishing() && !activity.isDestroyed();
+        return activityUsable() && !suppressed;
     }
 
     public void destroy() {
@@ -471,9 +483,13 @@ public final class HannunAds {
         handler.removeCallbacksAndMessages(null);
         destroyBottomAd();
         interstitialAd = null;
-        if (exitAd != null) exitAd.destroy();
-        exitAd = null;
         clearPendingExit();
+        destroyCachedExitAd();
+        removeDisplayedExitAd();
+        AlertDialog dialog = activeExitDialog;
+        activeExitDialog = null;
+        activeExitSlot = null;
+        if (dialog != null) dialog.dismiss();
         host.removeAllViews();
         section.setVisibility(View.GONE);
     }

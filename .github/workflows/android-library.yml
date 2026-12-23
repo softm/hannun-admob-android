@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - feature/default-exit-developer-apps
+      - fix/exit-controls-independent-of-ads
   pull_request:
     branches: [main]
 
@@ -30,8 +30,8 @@ jobs:
           ./gradlew --no-daemon test assembleRelease publishReleasePublicationToMavenLocal
       - name: Verify and upload AAR
         run: |
-          if grep -Fxq 'version = "1.0.7"' build.gradle.kts; then
-            test -s "$HOME/.m2/repository/com/github/softm/hannun-admob-android/1.0.7/hannun-admob-android-1.0.7.aar"
+          if grep -Fxq 'version = "1.0.8"' build.gradle.kts; then
+            test -s "$HOME/.m2/repository/com/github/softm/hannun-admob-android/1.0.8/hannun-admob-android-1.0.8.aar"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -41,7 +41,7 @@ jobs:
             build/test-results/test*/TEST-*.xml
           if-no-files-found: error
 
-  release-1-0-7:
+  release-1-0-8:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -50,28 +50,28 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Publish verified 1.0.7 tag for JitPack
+      - name: Publish verified 1.0.8 tag for JitPack
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fxq 'version = "1.0.7"' build.gradle.kts || exit 0
-          existing="$(git ls-remote --tags origin refs/tags/1.0.7)"
+          grep -Fxq 'version = "1.0.8"' build.gradle.kts || exit 0
+          existing="$(git ls-remote --tags origin refs/tags/1.0.8)"
           if [[ -n "$existing" ]]; then
-            echo "1.0.7 tag already exists; never overwrite it."
+            echo "1.0.8 tag already exists; never overwrite it."
             exit 0
           fi
           git fetch origin main
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
-          git tag 1.0.7 "$GITHUB_SHA"
-          git push origin refs/tags/1.0.7
-      - name: Request and verify JitPack 1.0.7 artifact
+          git tag 1.0.8 "$GITHUB_SHA"
+          git push origin refs/tags/1.0.8
+      - name: Request and verify JitPack 1.0.8 artifact
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fxq 'version = "1.0.7"' build.gradle.kts || exit 0
-          endpoint='https://jitpack.io/com/github/softm/hannun-admob-android/1.0.7/hannun-admob-android-1.0.7'
-          curl --fail --show-error --location --retry 4 --retry-all-errors --retry-delay 30 --max-time 180 "$endpoint.pom" -o "$RUNNER_TEMP/hannun-admob-1.0.7.pom"
-          grep -F '<version>1.0.7</version>' "$RUNNER_TEMP/hannun-admob-1.0.7.pom"
-          curl --fail --show-error --location --retry 3 --retry-all-errors --retry-delay 15 --max-time 120 "$endpoint.aar" -o "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
-          unzip -t "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
-          sha256sum "$RUNNER_TEMP/hannun-admob-1.0.7.aar"
+          grep -Fxq 'version = "1.0.8"' build.gradle.kts || exit 0
+          endpoint='https://jitpack.io/com/github/softm/hannun-admob-android/1.0.8/hannun-admob-android-1.0.8'
+          curl --fail --show-error --location --retry 4 --retry-all-errors --retry-delay 30 --max-time 180 "$endpoint.pom" -o "$RUNNER_TEMP/hannun-admob-1.0.8.pom"
+          grep -F '<version>1.0.8</version>' "$RUNNER_TEMP/hannun-admob-1.0.8.pom"
+          curl --fail --show-error --location --retry 3 --retry-all-errors --retry-delay 15 --max-time 120 "$endpoint.aar" -o "$RUNNER_TEMP/hannun-admob-1.0.8.aar"
+          unzip -t "$RUNNER_TEMP/hannun-admob-1.0.8.aar"
+          sha256sum "$RUNNER_TEMP/hannun-admob-1.0.8.aar"
